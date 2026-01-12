@@ -1,8 +1,9 @@
 # model_predict.py
 # ==============================
-# Predict Diabetes, Heart Disease, or CKD using trained MLP models with scaling
-# Adapted for custom CDC and cleaned heart datasets
+# Predict Diabetes, Heart Disease, or CKD using trained MLP models with
+# REAL FUZZY LOGIC (Triangular Membership Functions)
 # ==============================
+
 import tensorflow as tf
 import numpy as np
 import joblib
@@ -19,7 +20,7 @@ except Exception as e:
     exit()
 
 # -----------------------------
-# 2️⃣ Load saved scalers (.pkl)
+# 2️⃣ Load scalers
 # -----------------------------
 try:
     scaler_diabetes = joblib.load("scaler_diabetes_v3.pkl")
@@ -30,24 +31,51 @@ except Exception as e:
     exit()
 
 # -----------------------------
-# 3️⃣ Fuzzy Risk Function
+# 3️⃣ Triangular Membership Function
 # -----------------------------
-def fuzzy_risk(prob):
-    if prob < 0.1:
-        return "Very Low"
-    elif prob < 0.3:
-        return "Low"
-    elif prob < 0.5:
-        return "Low-Medium"
-    elif prob < 0.7:
-        return "High-Medium"
-    elif prob < 0.9:
-        return "High"
+def triangular(x, a, b, c):
+    if x <= a or x >= c:
+        return 0.0
+    elif a < x < b:
+        return (x - a) / (b - a)
+    elif b <= x < c:
+        return (c - x) / (c - b)
     else:
-        return "Very High"
+        return 0.0
 
 # -----------------------------
-# 4️⃣ User selects disease
+# 4️⃣ Fuzzy Risk System
+# -----------------------------
+def fuzzy_risk_triangular(prob):
+    """
+    prob: neural network output in [0,1]
+    returns: label + membership degrees
+    """
+
+    # Define fuzzy sets on probability
+    very_low = triangular(prob, 0.0, 0.0, 0.2)
+    low      = triangular(prob, 0.1, 0.3, 0.5)
+    medium   = triangular(prob, 0.3, 0.5, 0.7)
+    high     = triangular(prob, 0.5, 0.7, 0.9)
+    very_high= triangular(prob, 0.8, 1.0, 1.0)
+
+    memberships = {
+        "Very Low": very_low,
+        "Low": low,
+        "Medium": medium,
+        "High": high,
+        "Very High": very_high
+    }
+
+    # -----------------------------
+    # 5️⃣ Aggregation (MAX rule)
+    # -----------------------------
+    final_label = max(memberships, key=memberships.get)
+
+    return final_label, memberships
+
+# -----------------------------
+# 6️⃣ User selects disease
 # -----------------------------
 print("Select disease to predict:")
 print("1 - Diabetes")
@@ -56,85 +84,86 @@ print("3 - Chronic Kidney Disease (CKD)")
 disease_choice = input("Enter choice (1/2/3): ")
 
 # -----------------------------
-# 5️⃣ Input features & scale
+# 7️⃣ Input features
 # -----------------------------
 try:
     if disease_choice == "1":
-        # Diabetes (CDC BRFSS 50/50 split)
+        # CDC Diabetes (21 features)
         diabetes_cols = [
             "HighBP","HighChol","CholCheck","BMI","Smoker","Stroke","HeartDiseaseorAttack",
             "PhysActivity","Fruits","Veggies","HvyAlcoholConsump","AnyHealthcare","NoDocbcCost",
             "GenHlth","MentHlth","PhysHlth","DiffWalk","Sex","Age","Education","Income"
         ]
-        print("\nEnter values for Diabetes features:")
+
+        print("\nEnter Diabetes features:")
         X_input = []
         for col in diabetes_cols:
-            val = input(f"{col}: ")
-            try:
-                val = float(val)
-            except:
-                val = val  # keep categorical as string
+            val = float(input(f"{col}: "))
             X_input.append(val)
 
-        # Encode categorical values if any
-        X_input = np.array([X_input], dtype=object)
-        # Load scaler & transform (assumes you used numeric encoding for categorical during training)
+        X_input = np.array([X_input], dtype=float)
         X_input_scaled = scaler_diabetes.transform(X_input)
         model = model_diabetes
 
     elif disease_choice == "2":
-        # Heart disease (cleaned_merged_heart_dataset.csv)
         heart_cols = [
             "age","sex","cp","trestbps","chol","fbs","restecg",
             "thalach","exang","oldpeak","slope","ca","thal"
         ]
-        print("\nEnter values for Heart Disease features:")
+
+        print("\nEnter Heart features:")
         X_input = []
         for col in heart_cols:
-            val = input(f"{col}: ")
-            X_input.append(float(val))
+            val = float(input(f"{col}: "))
+            X_input.append(val)
 
         X_input = np.array([X_input], dtype=float)
         X_input_scaled = scaler_heart.transform(X_input)
         model = model_heart
 
     elif disease_choice == "3":
-        # CKD remains the same
         ckd_cols = [
             "bp","sg","al","su","rbc","pc","bgr","bu","sc","sod",
             "pot","hemo","pcv","wc","rc","htn"
         ]
-        print("\nEnter values for CKD features:")
+
+        print("\nEnter CKD features:")
         X_input = []
         for col in ckd_cols:
-            val = input(f"{col}: ")
-            X_input.append(float(val))
+            val = float(input(f"{col}: "))
+            X_input.append(val)
 
         X_input = np.array([X_input], dtype=float)
         X_input_scaled = scaler_ckd.transform(X_input)
         model = model_ckd
 
     else:
-        print("Invalid choice. Exiting.")
+        print("Invalid choice.")
         exit()
 
 except Exception as e:
-    print("Invalid input:", e)
+    print("Input error:", e)
     exit()
 
 # -----------------------------
-# 6️⃣ Make prediction
+# 8️⃣ Predict
 # -----------------------------
-prob = model.predict(X_input_scaled)[0][0]
-risk = fuzzy_risk(prob)
+prob = float(model.predict(X_input_scaled)[0][0])
 
 # -----------------------------
-# 7️⃣ Display output
+# 9️⃣ Fuzzy Inference
 # -----------------------------
-print("\n=== Predicted Probability & Fuzzy Risk ===")
-if disease_choice == "1":
-    print(f"Diabetes: Probability={prob:.2f}, Fuzzy Risk={risk}")
-elif disease_choice == "2":
-    print(f"Heart Disease: Probability={prob:.2f}, Fuzzy Risk={risk}")
-elif disease_choice == "3":
-    print(f"Chronic Kidney Disease: Probability={prob:.2f}, Fuzzy Risk={risk}")
+risk_label, memberships = fuzzy_risk_triangular(prob)
+
+# -----------------------------
+# 🔟 Output
+# -----------------------------
+print("\n==============================")
+print("Neural Network Probability:", round(prob, 4))
+print("Fuzzy Membership Degrees:")
+for k, v in memberships.items():
+    print(f"  {k:10s}: {v:.3f}")
+
+print("\n✅ FINAL FUZZY RISK DECISION:", risk_label)
+
+print("==============================")
