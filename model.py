@@ -1,7 +1,6 @@
-# model_predict.py
 # ==============================
-# Predict Diabetes, Heart Disease, or CKD using trained MLP models with
-# REAL FUZZY LOGIC (Triangular Membership Functions)
+# HYBRID MEDICAL RISK PREDICTOR
+# Neural Network + REAL Fuzzy Logic
 # ==============================
 
 import tensorflow as tf
@@ -9,29 +8,18 @@ import numpy as np
 import joblib
 
 # -----------------------------
-# 1️⃣ Load trained models (.h5)
+# Load models & scalers
 # -----------------------------
-try:
-    model_diabetes = tf.keras.models.load_model("mlp_diabetes_v3.h5")
-    model_heart = tf.keras.models.load_model("mlp_heart_v3.h5")
-    model_ckd = tf.keras.models.load_model("mlp_ckd_v3.h5")
-except Exception as e:
-    print("Error loading model:", e)
-    exit()
+model_diabetes = tf.keras.models.load_model("dnn_diabetes_v6.h5")
+model_heart    = tf.keras.models.load_model("dnn_heart_v6.h5")
+model_ckd      = tf.keras.models.load_model("dnn_ckd_v6.h5")
+
+scaler_diabetes = joblib.load("scaler_diabetes_v6.pkl")
+scaler_heart    = joblib.load("scaler_heart_v6.pkl")
+scaler_ckd      = joblib.load("scaler_ckd_v6.pkl")
 
 # -----------------------------
-# 2️⃣ Load scalers
-# -----------------------------
-try:
-    scaler_diabetes = joblib.load("scaler_diabetes_v3.pkl")
-    scaler_heart = joblib.load("scaler_heart_v3.pkl")
-    scaler_ckd = joblib.load("scaler_ckd_v3.pkl")
-except Exception as e:
-    print("Error loading scaler:", e)
-    exit()
-
-# -----------------------------
-# 3️⃣ Triangular Membership Function
+# Triangular membership
 # -----------------------------
 def triangular(x, a, b, c):
     if x <= a or x >= c:
@@ -40,130 +28,226 @@ def triangular(x, a, b, c):
         return (x - a) / (b - a)
     elif b <= x < c:
         return (c - x) / (c - b)
-    else:
-        return 0.0
+    return 0.0
 
-# -----------------------------
-# 4️⃣ Fuzzy Risk System
-# -----------------------------
-def fuzzy_risk_triangular(prob):
-    """
-    prob: neural network output in [0,1]
-    returns: label + membership degrees
-    """
+# ======================================================
+# FUZZY SYSTEMS
+# ======================================================
 
-    # Define fuzzy sets on probability
-    very_low = triangular(prob, 0.0, 0.0, 0.2)
-    low      = triangular(prob, 0.1, 0.3, 0.5)
-    medium   = triangular(prob, 0.3, 0.5, 0.7)
-    high     = triangular(prob, 0.5, 0.7, 0.9)
-    very_high= triangular(prob, 0.8, 1.0, 1.0)
+def fuzzy_diabetes(bmi, age, highbp, phys_activity, genhlth):
+    bmi_low  = triangular(bmi, 0, 18, 25)
+    bmi_med  = triangular(bmi, 23, 27, 30)
+    bmi_high = triangular(bmi, 28, 35, 45)
 
-    memberships = {
-        "Very Low": very_low,
-        "Low": low,
-        "Medium": medium,
-        "High": high,
-        "Very High": very_high
-    }
+    age_young = triangular(age, 0, 0, 1)
+    age_mid   = triangular(age, 1, 2, 3)
+    age_old   = triangular(age, 2, 3, 4)
 
-    # -----------------------------
-    # 5️⃣ Aggregation (MAX rule)
-    # -----------------------------
-    final_label = max(memberships, key=memberships.get)
+    health_good = triangular(genhlth, 1, 1, 3)
+    health_poor = triangular(genhlth, 3, 5, 5)
 
-    return final_label, memberships
+    bp_yes = 1 if highbp == 1 else 0
+    active = 1 if phys_activity == 1 else 0
 
-# -----------------------------
-# 6️⃣ User selects disease
-# -----------------------------
-print("Select disease to predict:")
+    low = max(min(bmi_low, active), health_good)
+    medium = max(min(bmi_med, age_mid), min(bmi_med, bp_yes))
+    high = max(min(bmi_high, age_old), min(bp_yes, age_old), health_poor)
+
+    risks = {"Low": low, "Medium": medium, "High": high}
+    return max(risks, key=risks.get), risks
+
+
+def fuzzy_heart(age, symptoms_count, risk_count):
+    age_young = triangular(age, 0, 0, 1)
+    age_mid   = triangular(age, 1, 2, 3)
+    age_old   = triangular(age, 2, 3, 4)
+
+    sym_low  = triangular(symptoms_count, 0, 1, 3)
+    sym_high = triangular(symptoms_count, 3, 6, 8)
+
+    risk_low  = triangular(risk_count, 0, 1, 3)
+    risk_high = triangular(risk_count, 3, 5, 8)
+
+    low = min(age_young, sym_low, risk_low)
+    medium = min(age_mid, sym_low)
+    high = max(min(age_old, sym_high), min(sym_high, risk_high))
+
+    risks = {"Low": low, "Medium": medium, "High": high}
+    return max(risks, key=risks.get), risks
+
+
+def fuzzy_ckd(sc, bu, hemo):
+    sc_high = triangular(sc, 1.0, 3.0, 10)
+    bu_high = triangular(bu, 30, 80, 200)
+    hemo_low = triangular(hemo, 5, 8, 11)
+
+    high = max(min(sc_high, bu_high), min(sc_high, hemo_low))
+    medium = sc_high
+    low = triangular(sc, 0.4, 0.9, 1.2)
+
+    risks = {"Low": low, "Medium": medium, "High": high}
+    return max(risks, key=risks.get), risks
+
+# ======================================================
+# MAIN PROGRAM
+# ======================================================
+print("\nSelect Disease:")
 print("1 - Diabetes")
 print("2 - Heart Disease")
-print("3 - Chronic Kidney Disease (CKD)")
-disease_choice = input("Enter choice (1/2/3): ")
+print("3 - Chronic Kidney Disease")
+choice = input("Enter choice: ")
 
-# -----------------------------
-# 7️⃣ Input features
-# -----------------------------
-try:
-    if disease_choice == "1":
-        # CDC Diabetes (21 features)
-        diabetes_cols = [
-            "HighBP","HighChol","CholCheck","BMI","Smoker","Stroke","HeartDiseaseorAttack",
-            "PhysActivity","Fruits","Veggies","HvyAlcoholConsump","AnyHealthcare","NoDocbcCost",
-            "GenHlth","MentHlth","PhysHlth","DiffWalk","Sex","Age","Education","Income"
-        ]
+nn_label = ""  # Initialize
 
-        print("\nEnter Diabetes features:")
-        X_input = []
-        for col in diabetes_cols:
-            val = float(input(f"{col}: "))
-            X_input.append(val)
+# ======================================================
+# DIABETES
+# ======================================================
+if choice == "1":
+    print("\nEnter Diabetes Data:")
 
-        X_input = np.array([X_input], dtype=float)
-        X_input_scaled = scaler_diabetes.transform(X_input)
-        model = model_diabetes
+    cols = [
+        "HighBP","HighChol","CholCheck","BMI","Smoker","Stroke",
+        "HeartDiseaseorAttack","PhysActivity","Fruits","Veggies",
+        "HvyAlcoholConsump","AnyHealthcare","NoDocbcCost",
+        "GenHlth","MentHlth","PhysHlth","DiffWalk","Sex",
+        "Age","Education","Income"
+    ]
 
-    elif disease_choice == "2":
-        heart_cols = [
-            "age","sex","cp","trestbps","chol","fbs","restecg",
-            "thalach","exang","oldpeak","slope","ca","thal"
-        ]
+    user = {}
+    X = []
+    for c in cols:
+        v = float(input(f"{c}: "))
+        user[c] = v
+        X.append(v)
 
-        print("\nEnter Heart features:")
-        X_input = []
-        for col in heart_cols:
-            val = float(input(f"{col}: "))
-            X_input.append(val)
+    X = np.array([X])
+    Xs = scaler_diabetes.transform(X)
+    prob = float(model_diabetes.predict(Xs)[0][0])
 
-        X_input = np.array([X_input], dtype=float)
-        X_input_scaled = scaler_heart.transform(X_input)
-        model = model_heart
+    fuzzy_label, _ = fuzzy_diabetes(
+        bmi=user["BMI"],
+        age=user["Age"],
+        highbp=user["HighBP"],
+        phys_activity=user["PhysActivity"],
+        genhlth=user["GenHlth"]
+    )
 
-    elif disease_choice == "3":
-        ckd_cols = [
-            "bp","sg","al","su","rbc","pc","bgr","bu","sc","sod",
-            "pot","hemo","pcv","wc","rc","htn"
-        ]
-
-        print("\nEnter CKD features:")
-        X_input = []
-        for col in ckd_cols:
-            val = float(input(f"{col}: "))
-            X_input.append(val)
-
-        X_input = np.array([X_input], dtype=float)
-        X_input_scaled = scaler_ckd.transform(X_input)
-        model = model_ckd
-
+    # NN label interpretation
+    if prob < 0.6:
+        nn_label = "Low Risk"
+    elif prob < 0.8:
+        nn_label = "Moderate Risk"
     else:
-        print("Invalid choice.")
-        exit()
+        nn_label = "High Risk"
 
-except Exception as e:
-    print("Input error:", e)
+# ======================================================
+# HEART (18 FEATURES)
+# ======================================================
+elif choice == "2":
+    print("\nEnter Heart Disease Data (0 = No, 1 = Yes)")
+
+    age_real = float(input("age (years): "))
+    if age_real < 35:
+        age = 0
+    elif age_real < 50:
+        age = 1
+    elif age_real < 65:
+        age = 2
+    else:
+        age = 3
+
+    heart_cols = [
+        age,
+        float(input("sex: ")),
+        float(input("chest_pain: ")),
+        float(input("shortness_of_breath: ")),
+        float(input("fatigue: ")),
+        float(input("palpitations: ")),
+        float(input("dizziness: ")),
+        float(input("swelling: ")),
+        float(input("radiating_pain: ")),
+        float(input("cold_sweats: ")),
+        float(input("hypertension: ")),
+        float(input("cholesterol_high: ")),
+        float(input("diabetes: ")),
+        float(input("smoker: ")),
+        float(input("obesity: ")),
+        float(input("family_history: ")),
+        float(input("physical_inactivity: ")),
+        float(input("stress: "))
+    ]
+
+    X = np.array([heart_cols])
+    Xs = scaler_heart.transform(X)
+    prob = float(model_heart.predict(Xs)[0][0])
+
+    symptoms_count = sum(heart_cols[2:10])
+    risk_count = sum(heart_cols[10:])
+
+    fuzzy_label, _ = fuzzy_heart(age, symptoms_count, risk_count)
+
+    # NN label interpretation
+    if prob < 0.6:
+        nn_label = "Low Risk"
+    elif prob < 0.8:
+        nn_label = "Moderate Risk"
+    else:
+        nn_label = "High Risk"
+
+# -----------------------------
+# CKD (25 FEATURES)
+# -----------------------------
+elif choice == "3":
+    print("\nEnter CKD Data (numeric values or 0/1 for categorical):")
+
+    ckd_cols = [
+        "age", "bp", "sg", "al", "su", "rbc", "pc", "pcc", "ba", "bgr",
+        "bu", "sc", "sod", "pot", "hemo", "pcv", "wc", "rc",
+        "htn", "dm", "cad", "appet", "pe", "ane", "extra_feature"
+    ]
+
+    user = {}
+    X = []
+
+    for c in ckd_cols:
+        if c == "extra_feature":
+            v = 0  # placeholder to match scaler features
+        else:
+            v = float(input(f"{c}: "))
+        user[c] = v
+        X.append(v)
+
+    X = np.array([X], dtype=float)
+
+    # Safety check
+    if X.shape[1] != scaler_ckd.n_features_in_:
+        raise ValueError(f"CKD input has {X.shape[1]} features but scaler expects {scaler_ckd.n_features_in_}")
+
+    Xs = scaler_ckd.transform(X)
+    prob = float(model_ckd.predict(Xs)[0][0])
+
+    fuzzy_label, _ = fuzzy_ckd(
+        sc=user["sc"],
+        bu=user["bu"],
+        hemo=user["hemo"]
+    )
+
+    # NN label interpretation
+    if prob < 0.6:
+        nn_label = "Low Risk"
+    elif prob < 0.8:
+        nn_label = "Moderate Risk"
+    else:
+        nn_label = "High Risk"
+
+else:
+    print("Invalid choice")
     exit()
 
 # -----------------------------
-# 8️⃣ Predict
-# -----------------------------
-prob = float(model.predict(X_input_scaled)[0][0])
-
-# -----------------------------
-# 9️⃣ Fuzzy Inference
-# -----------------------------
-risk_label, memberships = fuzzy_risk_triangular(prob)
-
-# -----------------------------
-# 🔟 Output
+# OUTPUT
 # -----------------------------
 print("\n==============================")
-print("Neural Network Probability:", round(prob, 4))
-print("Fuzzy Membership Degrees:")
-for k, v in memberships.items():
-    print(f"  {k:10s}: {v:.3f}")
-
-print("\n✅ FINAL FUZZY RISK DECISION:", risk_label)
-
+print("🧠 Neural Network Probability:", round(prob, 4), "-", nn_label)
+print("🤖 Fuzzy Risk:", fuzzy_label)
 print("==============================")
