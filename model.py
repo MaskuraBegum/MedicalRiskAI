@@ -10,13 +10,13 @@ import joblib
 # -----------------------------
 # Load models & scalers
 # -----------------------------
-model_diabetes = tf.keras.models.load_model("dnn_diabetes_v6.h5")
-model_heart    = tf.keras.models.load_model("dnn_heart_v6.h5")
-model_ckd      = tf.keras.models.load_model("dnn_ckd_v6.h5")
+model_diabetes = tf.keras.models.load_model("models/dnn_diabetes_final.h5")
+model_heart    = tf.keras.models.load_model("models/dnn_heart_final.h5")
+model_ckd      = tf.keras.models.load_model("models/dnn_ckd_final.h5")
 
-scaler_diabetes = joblib.load("scaler_diabetes_v6.pkl")
-scaler_heart    = joblib.load("scaler_heart_v6.pkl")
-scaler_ckd      = joblib.load("scaler_ckd_v6.pkl")
+scaler_diabetes = joblib.load("scaler/scaler_diabetes_final.pkl")
+scaler_heart    = joblib.load("scaler/scaler_heart_final.pkl")
+scaler_ckd      = joblib.load("scaler/scaler_ckd_final.pkl")
 
 # -----------------------------
 # Triangular membership
